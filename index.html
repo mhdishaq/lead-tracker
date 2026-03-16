@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Client Engagement Tracker</title>
+<!--
+=================================================================
+  CLIENT ENGAGEMENT TRACKER — SharePoint List Version
+  Version: 3.0
+  
+  HOW TO DEPLOY (read carefully):
+  
+  OPTION A — SharePoint Site Page (RECOMMENDED):
+  1. Go to SharePoint site → Site Pages → New → Web Part Page
+  2. Add a "Script Editor" or "Embed" web part
+  3. Paste this entire file's content inside it
+  4. Update SHAREPOINT_CONFIG below with your site URL + list name
+  
+  OPTION B — Host externally (Azure Static Web Apps / GitHub Pages):
+  1. Upload this file as-is
+  2. In Teams → + Tab → Website → paste the hosted URL
+  3. Update SHAREPOINT_CONFIG below
+  
+  DO NOT open via SharePoint document library AllItems.aspx
+  That is a file preview, not a web app host.
+=================================================================
+
+  SHAREPOINT LIST COLUMNS — Create these EXACTLY in your List:
+  
+  Column Name          Type                      Notes
+  ─────────────────────────────────────────────────────────
+  Title                Single line of text       Prospect Name (auto-exists)
+  MeetingDate          Date and Time             Date of Meeting
+  LeadType             Choice                    Hot,Warm,Cold,Referral,Follow-up
+  Status               Choice                    Open,In Progress,Follow-up,Closed
+  AssignedExecutive    Single line of text       Executive Name
+  ExecutiveEmail       Single line of text       Executive Email
+  ReminderDate         Date and Time             Reminder Date
+  Remarks              Multiple lines of text    Notes
+=================================================================
+-->
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Fraunces:wght@700;900&display=swap" rel="stylesheet"/>
+<style>
+:root{
+  --bg:#f0f2f8;--surface:#fff;--s2:#f7f8fc;
+  --border:#e2e6f0;--b2:#d0d6e8;
+  --accent:#2f5be8;--al:#eef1fd;--a2:#7c3aed;
+  --green:#059669;--gbg:#ecfdf5;
+  --yellow:#d97706;--ybg:#fffbeb;
+  --red:#dc2626;--rbg:#fef2f2;
+  --blue:#0284c7;--bbg:#f0f9ff;
+  --text:#111827;--mut:#6b7280;--dim:#9ca3af;
+  --sh:0 1px 4px rgba(0,0,0,.08);
+  --sh2:0 8px 32px rgba(0,0,0,.12);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:var(--text);font-size:13.5px;min-height:100vh}
+
+/* CONFIG BANNER */
+.cfg-banner{background:#1e3a8a;color:#fff;padding:10px 20px;font-size:12px;display:flex;align-items:flex-start;gap:10px;line-height:1.6}
+.cfg-banner .icon{font-size:16px;flex-shrink:0;margin-top:1px}
+.cfg-banner strong{font-weight:700;font-size:13px;display:block;margin-bottom:2px}
+.cfg-banner code{background:rgba(255,255,255,.15);padding:1px 5px;border-radius:3px;font-family:monospace;font-size:11px}
+.cfg-close{margin-left:auto;background:none;border:none;color:#fff;cursor:pointer;font-size:16px;opacity:.7;flex-shrink:0;padding:0 0 0 10px}
+.cfg-close:hover{opacity:1}
+
+/* STATUS BAR */
+.status-bar{
+  background:var(--surface);border-bottom:1px solid var(--border);
+  padding:7px 20px;font-size:11.5px;display:flex;align-items:center;gap:12px;
+}
+.sp-status{display:flex;align-items:center;gap:6px}
+.sp-dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+.sp-dot.connected{background:var(--green)}
+.sp-dot.error{background:var(--red)}
+.sp-dot.loading{background:var(--yellow);animation:pulse 1s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.sp-label{color:var(--mut);font-weight:500}
+.sp-site{color:var(--accent);font-weight:600}
+
+/* APP SHELL */
+.app{display:flex;flex-direction:column;min-height:calc(100vh - 80px)}
+.topbar{
+  background:var(--surface);border-bottom:1px solid var(--border);
+  padding:0 20px;display:flex;align-items:center;justify-content:space-between;
+  height:52px;flex-shrink:0;box-shadow:var(--sh);position:sticky;top:0;z-index:50;
+}
+.tl{display:flex;align-items:center;gap:10px}
+.aicon{width:32px;height:32px;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--a2));display:flex;align-items:center;justify-content:center;font-size:15px;color:#fff}
+.aname{font-family:'Fraunces',serif;font-size:16px;font-weight:900}
+.chtag{background:var(--al);color:var(--accent);font-size:11px;font-weight:600;padding:3px 9px;border-radius:20px;border:1px solid #c7d3fb}
+.trr{display:flex;align-items:center;gap:8px}
+.nwrap{position:relative}
+.nbtn{width:32px;height:32px;border-radius:8px;background:var(--s2);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:15px;transition:all .15s}
+.nbtn:hover{background:var(--al);border-color:var(--accent)}
+.nbdg{position:absolute;top:-4px;right:-4px;width:17px;height:17px;border-radius:50%;background:var(--red);color:#fff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid var(--surface)}
+.btn{border-radius:8px;padding:7px 14px;font-family:inherit;font-size:12.5px;font-weight:600;cursor:pointer;transition:all .15s;border:1px solid;display:flex;align-items:center;gap:5px;white-space:nowrap}
+.bp{background:linear-gradient(135deg,var(--accent),var(--a2));color:#fff;border-color:transparent}
+.bp:hover{opacity:.9;transform:translateY(-1px)}
+.bg{background:var(--s2);color:var(--mut);border-color:var(--b2)}
+.bg:hover{color:var(--text)}
+.bgr{background:var(--gbg);color:var(--green);border-color:#bbf7d0}
+.bgr:hover{background:#d1fae5}
+.bcfg{background:var(--bbg);color:var(--blue);border-color:#bae6fd;font-size:11.5px}
+
+/* LAYOUT */
+.body-layout{display:flex;flex:1}
+.sidebar{width:230px;flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:calc(100vh - 132px)}
+.shd{padding:12px 14px 10px;border-bottom:1px solid var(--border)}
+.stitle{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.7px;color:var(--mut);margin-bottom:8px}
+.alist{flex:1;overflow-y:auto;padding:7px;max-height:calc(100vh - 210px)}
+.aitem{display:flex;gap:7px;padding:7px;border-radius:8px;transition:background .1s}
+.aitem:hover{background:var(--s2)}
+.adot{width:24px;height:24px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:11px;margin-top:1px}
+.abody{flex:1;min-width:0}
+.amsg{font-size:11.5px;line-height:1.4}
+.atime{font-size:10px;color:var(--dim);margin-top:2px}
+
+/* MAIN */
+.main{flex:1;display:flex;flex-direction:column}
+.stats{display:flex;gap:10px;padding:14px 18px 0}
+.stat{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 14px;box-shadow:var(--sh);position:relative;overflow:hidden}
+.stat::before{content:'';position:absolute;top:0;left:0;right:0;height:3px}
+.s1::before{background:var(--accent)}.s2::before{background:var(--green)}.s3::before{background:var(--yellow)}.s4::before{background:var(--red)}.s5::before{background:var(--a2)}
+.sn{font-family:'Fraunces',serif;font-size:22px;font-weight:900;line-height:1;margin-bottom:2px}
+.sl{font-size:10px;color:var(--mut);font-weight:500}
+
+/* TOOLBAR */
+.toolbar{display:flex;gap:7px;padding:12px 18px 8px;align-items:center;flex-wrap:wrap}
+.sw{position:relative;flex:1;min-width:170px}
+.sw input{width:100%;background:var(--surface);border:1px solid var(--b2);color:var(--text);border-radius:8px;padding:7px 11px 7px 30px;font-family:inherit;font-size:13px;outline:none;transition:border-color .2s;box-shadow:var(--sh)}
+.sw input:focus{border-color:var(--accent)}
+.sic{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--dim);font-size:12px;pointer-events:none}
+.csel{background:var(--surface);border:1px solid var(--b2);color:var(--text);border-radius:8px;padding:7px 10px;font-family:inherit;font-size:12px;cursor:pointer;outline:none;box-shadow:var(--sh)}
+.csel:focus{border-color:var(--accent)}
+
+/* TABLE */
+.tarea{flex:1;padding:0 18px 20px}
+.twrap{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden;box-shadow:var(--sh);margin-top:10px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:900px}
+thead th{background:var(--s2);color:var(--mut);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;padding:10px 12px;border-bottom:1px solid var(--border);white-space:nowrap;text-align:left}
+tbody tr{border-bottom:1px solid #f0f2f8;transition:background .1s}
+tbody tr:last-child{border-bottom:none}
+tbody tr:hover{background:#f8f9ff}
+tbody td{padding:10px 12px;vertical-align:middle;font-size:13px}
+.tsr{color:var(--dim);font-weight:700;font-size:11px;width:40px}
+.tnm{font-weight:700}
+.tem{font-size:11px;color:var(--dim);margin-top:1px}
+.tdt{color:var(--mut);font-size:12px;white-space:nowrap}
+
+/* BADGES */
+.badge{display:inline-flex;align-items:center;gap:3px;padding:3px 8px;border-radius:20px;font-size:11px;font-weight:700;white-space:nowrap}
+.bh{background:#fef2f2;color:#dc2626;border:1px solid #fecaca}
+.bw{background:#fffbeb;color:#d97706;border:1px solid #fde68a}
+.bc{background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe}
+.bref{background:#f5f3ff;color:#7c3aed;border:1px solid #ddd6fe}
+.bfu{background:#ecfdf5;color:#059669;border:1px solid #a7f3d0}
+.so{background:#ecfdf5;color:#059669;border:1px solid #a7f3d0}
+.sip{background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe}
+.sfu{background:#fffbeb;color:#d97706;border:1px solid #fde68a}
+.scl{background:#f3f4f6;color:#6b7280;border:1px solid #e5e7eb}
+.echip{display:inline-flex;align-items:center;gap:5px;background:var(--s2);border:1px solid var(--border);border-radius:20px;padding:3px 8px 3px 4px;font-size:12px;font-weight:500}
+.eav{width:20px;height:20px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:800;color:#fff}
+.rok{color:var(--green);font-size:12px;font-weight:600}
+.rto{color:var(--yellow);font-size:12px;font-weight:700}
+.rov{color:var(--red);font-size:12px;font-weight:700}
+.rsn{color:var(--blue);font-size:12px;font-weight:600}
+.abtns{display:flex;gap:4px}
+.ibtn{width:26px;height:26px;border-radius:6px;display:flex;align-items:center;justify-content:center;cursor:pointer;border:1px solid var(--border);background:transparent;transition:all .12s;font-size:11px}
+.ibtn.ed:hover{background:var(--al);border-color:var(--accent)}
+.ibtn.st:hover{background:var(--ybg);border-color:#fde68a}
+.ibtn.dl:hover{background:var(--rbg);border-color:#fca5a5}
+
+/* LOADING */
+.loading-overlay{position:fixed;inset:0;background:rgba(255,255,255,.8);z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;backdrop-filter:blur(2px)}
+.spinner{width:36px;height:36px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading-text{font-size:13px;color:var(--mut);font-weight:500}
+
+/* EMPTY */
+.empty{text-align:center;padding:50px 20px;color:var(--mut)}
+.empty-ic{font-size:40px;margin-bottom:10px}
+.empty h3{font-size:15px;font-weight:700;margin-bottom:5px;color:var(--text)}
+.empty p{font-size:12.5px}
+
+/* NOTIF PANEL */
+.npanel{position:fixed;top:0;right:0;width:310px;height:100vh;background:var(--surface);border-left:1px solid var(--border);box-shadow:var(--sh2);z-index:200;display:flex;flex-direction:column;transform:translateX(100%);transition:transform .25s cubic-bezier(.4,0,.2,1)}
+.npanel.open{transform:translateX(0)}
+.nphd{padding:14px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+.nptitle{font-weight:700;font-size:13px;display:flex;align-items:center;gap:6px}
+.npc{width:26px;height:26px;border-radius:6px;background:var(--s2);border:1px solid var(--border);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:13px;transition:all .12s}
+.npc:hover{background:var(--rbg);border-color:#fca5a5;color:var(--red)}
+.mall{width:100%;background:transparent;border:none;color:var(--accent);font-family:inherit;font-size:12px;font-weight:600;padding:7px;cursor:pointer;border-bottom:1px solid var(--border)}
+.mall:hover{text-decoration:underline}
+.nlist{flex:1;overflow-y:auto;padding:8px}
+.ncard{background:var(--s2);border:1px solid var(--border);border-radius:9px;padding:10px;margin-bottom:6px}
+.ncard.unread{border-left:3px solid var(--accent);background:#f8f9ff}
+.ncard.urgent{border-left:3px solid var(--red);background:var(--rbg)}
+.ncard.today{border-left:3px solid var(--yellow);background:var(--ybg)}
+.ntop{display:flex;gap:7px;margin-bottom:4px}
+.nic2{font-size:13px;flex-shrink:0}
+.ntxt{font-size:12px;line-height:1.4;flex:1}
+.nmeta{font-size:10px;color:var(--dim)}
+.nact2{display:flex;gap:5px;margin-top:6px}
+.nb{padding:4px 8px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid;font-family:inherit;transition:all .12s}
+.nbp{background:var(--accent);color:#fff;border-color:var(--accent)}
+.nbp:hover{opacity:.85}
+.nbg{background:transparent;color:var(--mut);border-color:var(--b2)}
+.nbg:hover{background:var(--surface)}
+
+/* CONFIG MODAL */
+.ov{position:fixed;inset:0;background:rgba(17,24,39,.45);z-index:300;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .2s;backdrop-filter:blur(3px)}
+.ov.open{opacity:1;pointer-events:all}
+.modal{background:var(--surface);border-radius:14px;width:540px;max-width:96vw;max-height:92vh;overflow-y:auto;box-shadow:var(--sh2);transform:scale(.97) translateY(10px);transition:transform .2s}
+.ov.open .modal{transform:scale(1) translateY(0)}
+.mhd{padding:18px 20px 13px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+.mhd h2{font-family:'Fraunces',serif;font-size:17px;font-weight:900}
+.mx{width:28px;height:28px;border-radius:7px;background:var(--s2);border:1px solid var(--border);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:14px;transition:all .12s}
+.mx:hover{background:var(--rbg);border-color:#fca5a5;color:var(--red)}
+.mbody{padding:18px 20px}
+.fgrid{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+.fg{display:flex;flex-direction:column;gap:5px}
+.fg.full{grid-column:1/-1}
+.fg label{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--mut)}
+.fg label span{color:var(--red)}
+.fin{background:var(--s2);border:1px solid var(--b2);color:var(--text);border-radius:8px;padding:8px 11px;font-family:inherit;font-size:13px;outline:none;width:100%;transition:border-color .2s}
+.fin:focus{border-color:var(--accent)}
+textarea.fin{resize:vertical;min-height:62px}
+.hint{background:var(--bbg);border:1px solid #bae6fd;border-radius:7px;padding:8px 11px;font-size:11px;color:var(--blue);line-height:1.5;margin-top:3px}
+code{background:#dbeafe;padding:1px 5px;border-radius:3px;font-family:monospace;font-size:10.5px;color:#1d4ed8}
+.mft{padding:13px 20px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px}
+
+/* SECTION DIVIDER IN MODALS */
+.msec{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--accent);margin:16px 0 10px;padding-bottom:5px;border-bottom:1px solid var(--al)}
+
+/* STATUS MODAL */
+.sm{width:390px}
+.sopts{display:flex;flex-direction:column;gap:7px;margin:12px 0}
+.sopt{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:9px;border:2px solid var(--border);cursor:pointer;transition:all .15s}
+.sopt:hover,.sopt.sel{border-color:var(--accent);background:var(--al)}
+.soptic{font-size:15px}
+.soptinf strong{display:block;font-size:12.5px;font-weight:700}
+.soptinf span{font-size:11px;color:var(--mut)}
+
+/* TOAST */
+.tc{position:fixed;bottom:20px;right:20px;z-index:9999;display:flex;flex-direction:column;gap:6px}
+.toast{background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:10px 14px;font-size:13px;font-weight:500;box-shadow:var(--sh2);display:flex;align-items:center;gap:8px;transform:translateX(60px);opacity:0;transition:all .3s;min-width:230px}
+.toast.show{transform:translateX(0);opacity:1}
+.toast.success{border-left:3px solid var(--green)}
+.toast.error{border-left:3px solid var(--red)}
+.toast.info{border-left:3px solid var(--accent)}
+.toast.warn{border-left:3px solid var(--yellow)}
+
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--b2);border-radius:10px}
+</style>
+</head>
+<body>
+
+<!-- CONFIG BANNER -->
+<div class="cfg-banner" id="cfgBanner">
+  <span class="icon">⚙️</span>
+  <div>
+    <strong>Setup Required — Connect to your SharePoint List</strong>
+    Click the <strong>⚙ Configure</strong> button in the top bar → enter your SharePoint Site URL and List Name.
+    Your SharePoint List must have these columns: <code>Title</code> <code>MeetingDate</code> <code>LeadType</code> <code>Status</code> <code>AssignedExecutive</code> <code>ExecutiveEmail</code> <code>ReminderDate</code> <code>Remarks</code>
+    — see the Setup Guide Word document for full instructions.
+  </div>
+  <button class="cfg-close" onclick="document.getElementById('cfgBanner').style.display='none'">✕</button>
+</div>
+
+<!-- STATUS BAR -->
+<div class="status-bar">
+  <div class="sp-status">
+    <div class="sp-dot" id="spDot"></div>
+    <span class="sp-label" id="spLabel">Not connected</span>
+  </div>
+  <span style="color:var(--b2)">|</span>
+  <span style="color:var(--mut)">Site: <span class="sp-site" id="spSiteDisplay">—</span></span>
+  <span style="color:var(--b2)">|</span>
+  <span style="color:var(--mut)">List: <span class="sp-site" id="spListDisplay">—</span></span>
+  <button class="btn bcfg" style="margin-left:auto" onclick="openCfg()">⚙ Configure SharePoint</button>
+  <button class="btn bgr" onclick="loadFromSharePoint()" id="refreshBtn" style="display:none">↻ Refresh</button>
+</div>
+
+<div class="app">
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="tl">
+      <div class="aicon">📊</div>
+      <div class="aname">Client Engagement Tracker</div>
+      <div class="chtag" id="channelTag"># Sales Channel</div>
+    </div>
+    <div class="trr">
+      <div class="nwrap">
+        <button class="nbtn" onclick="toggleNotif()" title="Notifications & Reminders">🔔</button>
+        <div class="nbdg" id="nbdg" style="display:none">0</div>
+      </div>
+      <button class="btn bgr" onclick="exportCSV()">⬇ Export CSV</button>
+      <button class="btn bp" onclick="openForm()">＋ Add Lead</button>
+    </div>
+  </div>
+
+  <div class="body-layout">
+    <!-- SIDEBAR -->
+    <div class="sidebar">
+      <div class="shd">
+        <div class="stitle">Activity Feed</div>
+        <button class="btn bp" style="width:100%;justify-content:center;font-size:12.5px;padding:7px" onclick="openForm()">＋ Add New Lead</button>
+      </div>
+      <div class="alist" id="alist"></div>
+    </div>
+
+    <!-- MAIN CONTENT -->
+    <div class="main">
+      <div class="stats" id="statsRow"></div>
+      <div class="toolbar">
+        <div class="sw">
+          <span class="sic">🔍</span>
+          <input type="text" id="srch" placeholder="Search prospect, executive, lead type…" oninput="render()"/>
+        </div>
+        <select class="csel" id="fSt" onchange="render()">
+          <option value="">All Status</option>
+          <option>Open</option><option>In Progress</option>
+          <option>Follow-up</option><option>Closed</option>
+        </select>
+        <select class="csel" id="fLd" onchange="render()">
+          <option value="">All Lead Types</option>
+          <option>Hot</option><option>Warm</option><option>Cold</option>
+          <option>Referral</option><option>Follow-up</option>
+        </select>
+        <select class="csel" id="fEx" onchange="render()">
+          <option value="">All Executives</option>
+        </select>
+      </div>
+      <div class="tarea">
+        <div class="twrap" id="twrap">
+          <table>
+            <thead><tr>
+              <th>Sr.</th>
+              <th>Prospect / Client Name</th>
+              <th>Date of Meeting</th>
+              <th>Nature of Lead</th>
+              <th>Status</th>
+              <th>Action By (Executive)</th>
+              <th>Reminder Date</th>
+              <th>Remarks</th>
+              <th>Actions</th>
+            </tr></thead>
+            <tbody id="tbody"></tbody>
+          </table>
+        </div>
+        <div class="empty" id="empt" style="display:none">
+          <div class="empty-ic">📋</div>
+          <h3 id="emptyTitle">Configure SharePoint to begin</h3>
+          <p id="emptyMsg">Click "⚙ Configure SharePoint" above, enter your site URL and list name, then click Connect.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- LOADING OVERLAY -->
+<div class="loading-overlay" id="loadingOverlay" style="display:none">
+  <div class="spinner"></div>
+  <div class="loading-text" id="loadingText">Connecting to SharePoint…</div>
+</div>
+
+<!-- NOTIFICATION PANEL -->
+<div class="npanel" id="npanel">
+  <div class="nphd">
+    <div class="nptitle">🔔 Notifications &amp; Reminders</div>
+    <button class="npc" onclick="toggleNotif()">✕</button>
+  </div>
+  <button class="mall" onclick="markAll()">✓ Mark all as read</button>
+  <div class="nlist" id="nlist"></div>
+</div>
+
+<!-- CONFIG MODAL -->
+<div class="ov" id="cfgOv" onclick="bgClose(event,'cfgOv')">
+  <div class="modal">
+    <div class="mhd">
+      <h2>⚙️ SharePoint Configuration</h2>
+      <button class="mx" onclick="closeOv('cfgOv')">✕</button>
+    </div>
+    <div class="mbody">
+      <div class="hint" style="margin-bottom:14px">
+        📌 <strong>How to find your SharePoint Site URL:</strong> Open your SharePoint site in a browser. Copy everything up to <code>/sites/YourSiteName</code> — e.g. <code>https://yourcompany.sharepoint.com/sites/JHSLibrary</code>
+      </div>
+      <div class="fgrid">
+        <div class="fg full">
+          <label>SharePoint Site URL <span>*</span></label>
+          <input class="fin" type="text" id="cfg_site" placeholder="https://yourcompany.sharepoint.com/sites/YourSite"/>
+        </div>
+        <div class="fg full">
+          <label>List Name <span>*</span></label>
+          <input class="fin" type="text" id="cfg_list" placeholder="ClientEngagementLeads"/>
+          <div class="hint">This is the exact name of your SharePoint List. Default suggestion: <code>ClientEngagementLeads</code></div>
+        </div>
+        <div class="fg full">
+          <label>Channel / Team Name (display only)</label>
+          <input class="fin" type="text" id="cfg_channel" placeholder="Sales Channel"/>
+        </div>
+      </div>
+      <div class="msec">📋 Required SharePoint List Columns</div>
+      <table style="width:100%;border-collapse:collapse;font-size:12px">
+        <thead><tr style="background:var(--al)">
+          <th style="padding:7px 10px;text-align:left;color:var(--accent);font-weight:700;border-bottom:1px solid #c7d3fb">Column Name</th>
+          <th style="padding:7px 10px;text-align:left;color:var(--accent);font-weight:700;border-bottom:1px solid #c7d3fb">Type</th>
+          <th style="padding:7px 10px;text-align:left;color:var(--accent);font-weight:700;border-bottom:1px solid #c7d3fb">Maps To</th>
+        </tr></thead>
+        <tbody>
+          <tr><td style="padding:6px 10px;border-bottom:1px solid var(--border)"><code>Title</code></td><td style="padding:6px 10px;border-bottom:1px solid var(--border)">Single line</td><td style="padding:6px 10px;border-bottom:1px solid var(--border)">Prospect Name</td></tr>
+          <tr><td style="padding:6px 10px;border-bottom:1px solid var(--border)"><code>MeetingDate</code></td><td style="padding:6px 10px;border-bottom:1px solid var(--border)">Date and Time</td><td style="padding:6px 10px;border-bottom:1px solid var(--border)">Date of Meeting</td></tr>
+          <tr><td style="padding:6px 10px;border-bottom:1px solid var(--border)"><code>LeadType</code></td><td style="padding:6px 10px;border-bottom:1px solid var(--border)">Choice</td><td style="padding:6px 10px;border-bottom:1px solid var(--border)">Nature of Lead</td></tr>
+          <tr><td style="padding:6px 10px;border-bottom:1px solid var(--border)"><code>Status</code></td><td style="padding:6px 10px;border-bottom:1px solid var(--border)">Choice</td><td style="padding:6px 10px;border-bottom:1px solid var(--border)">Status</td></tr>
+          <tr><td style="padding:6px 10px;border-bottom:1px solid var(--border)"><code>AssignedExecutive</code></td><td style="padding:6px 10px;border-bottom:1px solid var(--border)">Single line</td><td style="padding:6px 10px;border-bottom:1px solid var(--border)">Action By</td></tr>
+          <tr><td style="padding:6px 10px;border-bottom:1px solid var(--border)"><code>ExecutiveEmail</code></td><td style="padding:6px 10px;border-bottom:1px solid var(--border)">Single line</td><td style="padding:6px 10px;border-bottom:1px solid var(--border)">Executive Email</td></tr>
+          <tr><td style="padding:6px 10px;border-bottom:1px solid var(--border)"><code>ReminderDate</code></td><td style="padding:6px 10px;border-bottom:1px solid var(--border)">Date and Time</td><td style="padding:6px 10px;border-bottom:1px solid var(--border)">Reminder Date</td></tr>
+          <tr><td style="padding:6px 10px"><code>Remarks</code></td><td style="padding:6px 10px">Multiple lines</td><td style="padding:6px 10px">Remarks / Notes</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="mft">
+      <button class="btn bg" onclick="closeOv('cfgOv')">Cancel</button>
+      <button class="btn bp" onclick="saveConfig()">🔗 Save &amp; Connect</button>
+    </div>
+  </div>
+</div>
+
+<!-- ADD / EDIT MODAL -->
+<div class="ov" id="formOv" onclick="bgClose(event,'formOv')">
+  <div class="modal">
+    <div class="mhd">
+      <h2 id="formTitle">Add New Lead</h2>
+      <button class="mx" onclick="closeOv('formOv')">✕</button>
+    </div>
+    <div class="mbody">
+      <div class="fgrid">
+        <div class="fg full">
+          <label>Prospect / Client Name <span>*</span></label>
+          <input class="fin" type="text" id="f_name" placeholder="e.g. Tata Consultancy Services Ltd."/>
+        </div>
+        <div class="fg">
+          <label>Date of Meeting <span>*</span></label>
+          <input class="fin" type="date" id="f_meeting"/>
+        </div>
+        <div class="fg">
+          <label>Nature of Lead <span>*</span></label>
+          <select class="fin" id="f_lead">
+            <option value="">Select…</option>
+            <option>Hot</option><option>Warm</option><option>Cold</option>
+            <option>Referral</option><option>Follow-up</option>
+          </select>
+        </div>
+        <div class="fg">
+          <label>Status</label>
+          <select class="fin" id="f_status">
+            <option>Open</option><option>In Progress</option>
+            <option>Follow-up</option><option>Closed</option>
+          </select>
+        </div>
+        <div class="fg">
+          <label>Action By — Executive Name <span>*</span></label>
+          <input class="fin" type="text" id="f_exec" placeholder="Executive full name"/>
+        </div>
+        <div class="fg">
+          <label>Executive Email <span>*</span></label>
+          <input class="fin" type="text" id="f_email" placeholder="exec@yourcompany.com"/>
+        </div>
+        <div class="fg full">
+          <label>Reminder Date <span>*</span></label>
+          <input class="fin" type="date" id="f_reminder"/>
+          <div class="hint">📅 Power Automate will read <code>ReminderDate</code> from the SharePoint List to automatically send a Teams message + email reminder to the executive on this date.</div>
+        </div>
+        <div class="fg full">
+          <label>Remarks / Notes</label>
+          <textarea class="fin" id="f_notes" placeholder="Meeting summary, action items, next steps…"></textarea>
+        </div>
+      </div>
+    </div>
+    <div class="mft">
+      <button class="btn bg" onclick="closeOv('formOv')">Cancel</button>
+      <button class="btn bp" onclick="saveLead()">💾 Save to SharePoint</button>
+    </div>
+  </div>
+</div>
+
+<!-- STATUS UPDATE MODAL -->
+<div class="ov" id="statusOv" onclick="bgClose(event,'statusOv')">
+  <div class="modal sm">
+    <div class="mhd">
+      <h2>Update Lead Status</h2>
+      <button class="mx" onclick="closeOv('statusOv')">✕</button>
+    </div>
+    <div class="mbody">
+      <p style="font-size:12.5px;color:var(--mut)">Lead: <strong id="stName" style="color:var(--text)"></strong></p>
+      <div class="sopts" id="sopts">
+        <div class="sopt" data-s="Open" onclick="pickSt(this)"><span class="soptic">🟢</span><div class="soptinf"><strong>Open</strong><span>Active, initial stage</span></div></div>
+        <div class="sopt" data-s="In Progress" onclick="pickSt(this)"><span class="soptic">🔵</span><div class="soptinf"><strong>In Progress</strong><span>Being actively worked on</span></div></div>
+        <div class="sopt" data-s="Follow-up" onclick="pickSt(this)"><span class="soptic">🟡</span><div class="soptinf"><strong>Follow-up Required</strong><span>Awaiting response</span></div></div>
+        <div class="sopt" data-s="Closed" onclick="pickSt(this)"><span class="soptic">⚫</span><div class="soptinf"><strong>Closed</strong><span>Resolved or disqualified</span></div></div>
+      </div>
+      <div class="fg">
+        <label>Remark / Update <span>*</span></label>
+        <textarea class="fin" id="stRemark" placeholder="Describe the current situation, decision, or next step…"></textarea>
+      </div>
+    </div>
+    <div class="mft">
+      <button class="btn bg" onclick="closeOv('statusOv')">Cancel</button>
+      <button class="btn bp" onclick="confirmSt()">✓ Update Status</button>
+    </div>
+  </div>
+</div>
+
+<div class="tc" id="tc"></div>
+
+<script>
+// ════════════════════════════════════════════════════════
+//  CONFIGURATION — stored in localStorage
+// ════════════════════════════════════════════════════════
+var CFG_KEY = 'cet_config_v1';
+var ACT_KEY = 'cet_acts_v1';
+var NOT_KEY = 'cet_nots_v1';
+
+function rls(k) { try { return JSON.parse(localStorage.getItem(k)); } catch(e) { return null; } }
+function wls(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} }
+
+var config = rls(CFG_KEY) || { siteUrl: '', listName: '', channel: 'Sales Channel' };
+var acts = rls(ACT_KEY) || [];
+var notifs = rls(NOT_KEY) || [];
+
+// In-memory lead data (loaded from SharePoint)
+var leads = [];
+var editId = null, statusId = null, selSt = null;
+var spConnected = false;
+
+function saveConfig() {
+  var site = document.getElementById('cfg_site').value.trim().replace(/\/$/, '');
+  var list = document.getElementById('cfg_list').value.trim();
+  var ch = document.getElementById('cfg_channel').value.trim();
+  if (!site || !list) { toast('Please enter both Site URL and List Name.', 'error'); return; }
+  config = { siteUrl: site, listName: list, channel: ch || 'Sales Channel' };
+  wls(CFG_KEY, config);
+  document.getElementById('channelTag').textContent = '# ' + config.channel;
+  document.getElementById('cfgBanner').style.display = 'none';
+  closeOv('cfgOv');
+  updateStatusBar('loading', 'Connecting…');
+  loadFromSharePoint();
+}
+
+function openCfg() {
+  document.getElementById('cfg_site').value = config.siteUrl || '';
+  document.getElementById('cfg_list').value = config.listName || '';
+  document.getElementById('cfg_channel').value = config.channel || '';
+  document.getElementById('cfgOv').classList.add('open');
+}
+
+function updateStatusBar(state, msg) {
+  var dot = document.getElementById('spDot');
+  var lbl = document.getElementById('spLabel');
+  dot.className = 'sp-dot ' + (state === 'connected' ? 'connected' : state === 'error' ? 'error' : 'loading');
+  lbl.textContent = msg;
+  document.getElementById('spSiteDisplay').textContent = config.siteUrl ? config.siteUrl.replace('https://', '') : '—';
+  document.getElementById('spListDisplay').textContent = config.listName || '—';
+  document.getElementById('refreshBtn').style.display = config.siteUrl ? '' : 'none';
+}
+
+// ════════════════════════════════════════════════════════
+//  SHAREPOINT REST API
+// ════════════════════════════════════════════════════════
+function spHeaders() {
+  return {
+    'Accept': 'application/json;odata=verbose',
+    'Content-Type': 'application/json;odata=verbose',
+    'X-RequestDigest': window._spPageContextInfo ? window._spPageContextInfo.formDigestValue : ''
+  };
+}
+
+function spUrl(path) {
+  return config.siteUrl + '/_api/' + path;
+}
+
+async function getDigest() {
+  try {
+    var r = await fetch(spUrl('contextinfo'), { method: 'POST', headers: { 'Accept': 'application/json;odata=verbose' }, credentials: 'include' });
+    var d = await r.json();
+    return d.d.GetContextWebInformation.FormDigestValue;
+  } catch(e) { return ''; }
+}
+
+async function loadFromSharePoint() {
+  if (!config.siteUrl || !config.listName) {
+    updateStatusBar('', 'Not configured');
+    showEmpty('Configure SharePoint to begin', 'Click "⚙ Configure SharePoint" above to connect to your list.');
+    return;
+  }
+  showLoading('Loading leads from SharePoint…');
+  try {
+    var url = spUrl("lists/getbytitle('" + encodeURIComponent(config.listName) + "')/items?$select=Id,Title,MeetingDate,LeadType,Status,AssignedExecutive,ExecutiveEmail,ReminderDate,Remarks&$orderby=Created%20desc&$top=500");
+    var r = await fetch(url, { headers: spHeaders(), credentials: 'include' });
+    if (!r.ok) {
+      var errText = await r.text();
+      throw new Error('HTTP ' + r.status + ': ' + (errText.includes('does not exist') ? 'List "' + config.listName + '" not found. Check the list name.' : errText.substring(0, 200)));
+    }
+    var data = await r.json();
+    leads = (data.d.results || []).map(function(item) {
+      return {
+        id: item.Id,
+        name: item.Title || '',
+        meeting: item.MeetingDate ? item.MeetingDate.split('T')[0] : '',
+        lead: item.LeadType || '',
+        status: item.Status || 'Open',
+        exec: item.AssignedExecutive || '',
+        email: item.ExecutiveEmail || '',
+        reminder: item.ReminderDate ? item.ReminderDate.split('T')[0] : '',
+        notes: item.Remarks || ''
+      };
+    });
+    spConnected = true;
+    updateStatusBar('connected', 'Connected — ' + leads.length + ' leads loaded');
+    hideLoading();
+    render();
+    checkRem();
+    toast('Loaded ' + leads.length + ' leads from SharePoint.', 'success');
+    addAct('sync', 'Data synced from SharePoint — <strong>' + leads.length + ' leads</strong>');
+  } catch(e) {
+    spConnected = false;
+    hideLoading();
+    updateStatusBar('error', 'Connection failed');
+    showEmpty('Could not connect to SharePoint', e.message);
+    toast('SharePoint error: ' + e.message, 'error');
+    console.error('SharePoint error:', e);
+  }
+}
+
+async function saveToSharePoint(data, spId) {
+  var digest = await getDigest();
+  var body = JSON.stringify({
+    __metadata: { type: "SP.Data." + config.listName.replace(/\s/g,'_x0020_') + "ListItem" },
+    Title: data.name,
+    MeetingDate: data.meeting ? data.meeting + 'T00:00:00Z' : null,
+    LeadType: data.lead,
+    Status: data.status,
+    AssignedExecutive: data.exec,
+    ExecutiveEmail: data.email,
+    ReminderDate: data.reminder ? data.reminder + 'T00:00:00Z' : null,
+    Remarks: data.notes
+  });
+  var url = spUrl("lists/getbytitle('" + encodeURIComponent(config.listName) + "')/items" + (spId ? '(' + spId + ')' : ''));
+  var method = spId ? 'POST' : 'POST';
+  var headers = Object.assign({}, spHeaders(), { 'X-RequestDigest': digest });
+  if (spId) { headers['X-HTTP-Method'] = 'MERGE'; headers['IF-MATCH'] = '*'; }
+  var r = await fetch(url, { method: method, headers: headers, body: body, credentials: 'include' });
+  if (!r.ok && r.status !== 204) {
+    var errText = await r.text();
+    throw new Error('Save failed: ' + errText.substring(0, 300));
+  }
+  return true;
+}
+
+async function deleteFromSharePoint(spId) {
+  var digest = await getDigest();
+  var url = spUrl("lists/getbytitle('" + encodeURIComponent(config.listName) + "')/items(" + spId + ")");
+  var r = await fetch(url, {
+    method: 'POST',
+    headers: Object.assign({}, spHeaders(), { 'X-RequestDigest': digest, 'X-HTTP-Method': 'DELETE', 'IF-MATCH': '*' }),
+    credentials: 'include'
+  });
+  return r.ok || r.status === 204;
+}
+
+// ════════════════════════════════════════════════════════
+//  HELPERS
+// ════════════════════════════════════════════════════════
+var CP = ['#2f5be8','#7c3aed','#059669','#d97706','#dc2626','#0284c7','#be185d'];
+var CM = {}; var CI = 0;
+function ec(n) { if (!CM[n]) CM[n] = CP[CI++ % CP.length]; return CM[n]; }
+function ini(n) { return n.split(' ').map(function(w) { return w[0]; }).join('').slice(0,2).toUpperCase(); }
+function fd(s) { if (!s) return '—'; return new Date(s + 'T12:00:00').toLocaleDateString('en-IN', {day:'2-digit', month:'short', year:'numeric'}); }
+function ago(t) { var d = Date.now() - t; if (d < 60000) return 'just now'; if (d < 3600000) return ~~(d/60000)+'m ago'; if (d < 86400000) return ~~(d/3600000)+'h ago'; return ~~(d/86400000)+'d ago'; }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2,5); }
+
+function lb(l) { var m = {Hot:'bh',Warm:'bw',Cold:'bc',Referral:'bref','Follow-up':'bfu'}; return '<span class="badge '+(m[l]||'bc')+'">● '+l+'</span>'; }
+function sb(s) { var m = {Open:'so','In Progress':'sip','Follow-up':'sfu',Closed:'scl'}; return '<span class="badge '+(m[s]||'so')+'">'+s+'</span>'; }
+function rh(r) {
+  if (!r) return '—';
+  var td = new Date(); td.setHours(0,0,0,0);
+  var d = new Date(r + 'T12:00:00'), diff = ~~((d-td)/86400000), lbl = fd(r);
+  if (diff < 0) return '<span class="rov">⚠️ '+lbl+' ('+Math.abs(diff)+'d late)</span>';
+  if (diff === 0) return '<span class="rto">🔔 Today!</span>';
+  if (diff <= 3) return '<span class="rsn">⏰ '+lbl+'</span>';
+  return '<span class="rok">📅 '+lbl+'</span>';
+}
+
+function showLoading(msg) {
+  document.getElementById('loadingText').textContent = msg || 'Loading…';
+  document.getElementById('loadingOverlay').style.display = 'flex';
+}
+function hideLoading() { document.getElementById('loadingOverlay').style.display = 'none'; }
+function showEmpty(title, msg) {
+  document.getElementById('empt').style.display = 'block';
+  document.getElementById('twrap').style.display = 'none';
+  document.getElementById('emptyTitle').textContent = title;
+  document.getElementById('emptyMsg').textContent = msg;
+}
+
+// ════════════════════════════════════════════════════════
+//  RENDER
+// ════════════════════════════════════════════════════════
+function getFiltered() {
+  var q = document.getElementById('srch').value.toLowerCase();
+  var fs = document.getElementById('fSt').value, fl = document.getElementById('fLd').value, fe = document.getElementById('fEx').value;
+  return leads.filter(function(l) {
+    return (!q || l.name.toLowerCase().indexOf(q) >= 0 || l.exec.toLowerCase().indexOf(q) >= 0 || l.lead.toLowerCase().indexOf(q) >= 0) &&
+           (!fs || l.status === fs) && (!fl || l.lead === fl) && (!fe || l.exec === fe);
+  });
+}
+
+function render() {
+  var rows = getFiltered();
+  document.getElementById('twrap').style.display = rows.length ? '' : 'none';
+  if (!rows.length) {
+    showEmpty(leads.length ? 'No leads match your filters' : 'No leads yet', leads.length ? 'Clear filters to see all leads.' : 'Click "+ Add Lead" to add your first client engagement.');
+    renderStats(); renderExecFilter(); renderActs(); renderNotifs();
+    return;
+  }
+  document.getElementById('empt').style.display = 'none';
+  document.getElementById('tbody').innerHTML = rows.map(function(l, i) {
+    return '<tr>' +
+      '<td class="tsr">' + String(i+1).padStart(2,'0') + '</td>' +
+      '<td><div class="tnm">' + l.name + '</div><div class="tem">' + (l.email||'') + '</div></td>' +
+      '<td class="tdt">' + fd(l.meeting) + '</td>' +
+      '<td>' + lb(l.lead) + '</td>' +
+      '<td>' + sb(l.status) + '</td>' +
+      '<td><div class="echip"><div class="eav" style="background:'+ec(l.exec)+'">'+ini(l.exec)+'</div>'+l.exec+'</div></td>' +
+      '<td>' + rh(l.reminder) + '</td>' +
+      '<td style="max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut);font-size:12px" title="'+(l.notes||'')+'">'+( l.notes||'—')+'</td>' +
+      '<td><div class="abtns">' +
+        '<div class="ibtn ed" onclick="openForm(\''+l.id+'\')" title="Edit">✏️</div>' +
+        '<div class="ibtn st" onclick="openStatus(\''+l.id+'\')" title="Update Status">🔄</div>' +
+        '<div class="ibtn dl" onclick="delLead(\''+l.id+'\')" title="Delete">🗑️</div>' +
+      '</div></td>' +
+    '</tr>';
+  }).join('');
+  renderStats(); renderExecFilter(); renderActs(); renderNotifs();
+}
+
+function renderStats() {
+  var t=leads.length, op=leads.filter(function(l){return l.status==='Open';}).length;
+  var ip=leads.filter(function(l){return l.status==='In Progress'||l.status==='Follow-up';}).length;
+  var cl=leads.filter(function(l){return l.status==='Closed';}).length;
+  var td=new Date(); td.setHours(0,0,0,0);
+  var ov=leads.filter(function(l){return l.reminder && new Date(l.reminder+'T12:00:00')<td && l.status!=='Closed';}).length;
+  document.getElementById('statsRow').innerHTML =
+    '<div class="stat s1"><div class="sn">'+t+'</div><div class="sl">Total Leads</div></div>' +
+    '<div class="stat s2"><div class="sn">'+op+'</div><div class="sl">Open</div></div>' +
+    '<div class="stat s3"><div class="sn">'+ip+'</div><div class="sl">In Progress / Follow-up</div></div>' +
+    '<div class="stat s4"><div class="sn">'+ov+'</div><div class="sl">Overdue Reminders</div></div>' +
+    '<div class="stat s5"><div class="sn">'+cl+'</div><div class="sl">Closed</div></div>';
+}
+
+function renderExecFilter() {
+  var sel = document.getElementById('fEx'), cur = sel.value;
+  var execs = Array.from(new Set(leads.map(function(l){return l.exec;}))).filter(Boolean).sort();
+  sel.innerHTML = '<option value="">All Executives</option>' + execs.map(function(e){return '<option'+(e===cur?' selected':'')+'>'+e+'</option>';}).join('');
+}
+
+function renderActs() {
+  var icons = {add:'🟢', status:'🔄', delete:'🔴', sync:'🔵'};
+  var bgs = {add:'#ecfdf5', status:'#eff6ff', delete:'#fef2f2', sync:'#eff6ff'};
+  var html = acts.slice().reverse().slice(0,25).map(function(a){
+    return '<div class="aitem"><div class="adot" style="background:'+(bgs[a.type]||'#f3f4f6')+'">'+(icons[a.type]||'•')+'</div>' +
+           '<div class="abody"><div class="amsg">'+a.msg+'</div><div class="atime">'+ago(a.t)+'</div></div></div>';
+  }).join('');
+  document.getElementById('alist').innerHTML = html || '<div style="padding:18px;text-align:center;color:var(--dim);font-size:12px">No activity yet</div>';
+}
+
+function renderNotifs() {
+  var un = notifs.filter(function(n){return !n.read;}).length;
+  var nb = document.getElementById('nbdg');
+  nb.textContent = un; nb.style.display = un ? '' : 'none';
+  var html = notifs.slice().reverse().map(function(n){
+    return '<div class="ncard '+(n.read?'':n.type)+'">' +
+      '<div class="ntop"><span class="nic2">'+(n.type==='urgent'?'⚠️':n.type==='today'?'🔔':'📢')+'</span>' +
+      '<div class="ntxt">'+n.msg+'</div></div>' +
+      '<div class="nmeta">'+ago(n.t)+'</div>' +
+      (!n.read ? '<div class="nact2"><button class="nb nbp" onclick="markRead(\''+n.id+'\')">Mark read</button><button class="nb nbg" onclick="dismissN(\''+n.id+'\')">Dismiss</button></div>' : '') +
+      '</div>';
+  }).join('');
+  document.getElementById('nlist').innerHTML = html || '<div style="padding:25px;text-align:center;color:var(--dim);font-size:12px">No notifications</div>';
+}
+
+function checkRem() {
+  var td = new Date(); td.setHours(0,0,0,0);
+  leads.forEach(function(l) {
+    if (l.status === 'Closed' || !l.reminder) return;
+    var d = new Date(l.reminder+'T12:00:00'), diff = ~~((d-td)/86400000);
+    var key = 'rem_'+l.id+'_'+l.reminder;
+    if (rls(key)) return;
+    if (diff < 0) addNotif('urgent','<strong>'+l.name+'</strong> reminder overdue '+Math.abs(diff)+'d — <strong>'+l.exec+'</strong>',key);
+    else if (diff === 0) addNotif('today','<strong>'+l.name+'</strong> reminder due <strong>today</strong> — <strong>'+l.exec+'</strong>',key);
+    else if (diff <= 2) addNotif('unread','<strong>'+l.name+'</strong> reminder in '+diff+' day(s) — <strong>'+l.exec+'</strong>',key);
+  });
+}
+
+function addNotif(type, msg, dedup) {
+  if (dedup && rls(dedup)) return;
+  if (dedup) wls(dedup, '1');
+  notifs.push({id:uid(), type:type, msg:msg, t:Date.now(), read:false});
+  wls(NOT_KEY, notifs); renderNotifs();
+}
+function addAct(type, msg) {
+  acts.push({id:uid(), type:type, msg:msg, t:Date.now()});
+  if (acts.length > 80) acts = acts.slice(-80);
+  wls(ACT_KEY, acts); renderActs();
+}
+
+// ════════════════════════════════════════════════════════
+//  NOTIF PANEL
+// ════════════════════════════════════════════════════════
+function toggleNotif() { document.getElementById('npanel').classList.toggle('open'); }
+function markRead(id) { var n=notifs.find(function(x){return x.id===id;}); if(n){n.read=true;wls(NOT_KEY,notifs);renderNotifs();} }
+function dismissN(id) { notifs=notifs.filter(function(x){return x.id!==id;}); wls(NOT_KEY,notifs); renderNotifs(); }
+function markAll() { notifs.forEach(function(n){n.read=true;}); wls(NOT_KEY,notifs); renderNotifs(); }
+
+// ════════════════════════════════════════════════════════
+//  FORM MODAL
+// ════════════════════════════════════════════════════════
+function openForm(id) {
+  if (!spConnected) { toast('Please connect to SharePoint first.', 'warn'); openCfg(); return; }
+  editId = id || null;
+  document.getElementById('formTitle').textContent = id ? 'Edit Lead' : 'Add New Lead';
+  if (id) {
+    var l = leads.find(function(x){return x.id==id;});
+    if (!l) return;
+    document.getElementById('f_name').value = l.name;
+    document.getElementById('f_meeting').value = l.meeting;
+    document.getElementById('f_lead').value = l.lead;
+    document.getElementById('f_status').value = l.status;
+    document.getElementById('f_exec').value = l.exec;
+    document.getElementById('f_email').value = l.email||'';
+    document.getElementById('f_reminder').value = l.reminder;
+    document.getElementById('f_notes').value = l.notes||'';
+  } else {
+    ['f_name','f_meeting','f_exec','f_email','f_reminder','f_notes'].forEach(function(i){document.getElementById(i).value='';});
+    document.getElementById('f_lead').selectedIndex = 0;
+    document.getElementById('f_status').selectedIndex = 0;
+  }
+  document.getElementById('formOv').classList.add('open');
+}
+
+function closeOv(id) { document.getElementById(id).classList.remove('open'); }
+function bgClose(e, id) { if (e.target === document.getElementById(id)) closeOv(id); }
+
+async function saveLead() {
+  var name=document.getElementById('f_name').value.trim();
+  var meeting=document.getElementById('f_meeting').value;
+  var lead=document.getElementById('f_lead').value;
+  var exec=document.getElementById('f_exec').value.trim();
+  var email=document.getElementById('f_email').value.trim();
+  var reminder=document.getElementById('f_reminder').value;
+  if (!name||!meeting||!lead||!exec||!reminder) { toast('Please fill all required fields.','error'); return; }
+  var entry = { name:name, meeting:meeting, lead:lead, status:document.getElementById('f_status').value, exec:exec, email:email, reminder:reminder, notes:document.getElementById('f_notes').value.trim() };
+  showLoading('Saving to SharePoint…');
+  try {
+    await saveToSharePoint(entry, editId ? Number(editId) : null);
+    hideLoading(); closeOv('formOv');
+    addAct(editId?'status':'add', editId ? '<strong>'+name+'</strong> updated' : 'New lead <strong>'+name+'</strong> → <strong>'+exec+'</strong>');
+    if (!editId) addNotif('unread','📋 New lead <strong>'+name+'</strong> added. Assigned: <strong>'+exec+'</strong> · Reminder: '+fd(reminder));
+    toast(editId?'Lead updated in SharePoint!':'Lead saved to SharePoint!','success');
+    await loadFromSharePoint();
+  } catch(e) {
+    hideLoading();
+    toast('Error: ' + e.message, 'error');
+  }
+}
+
+// ════════════════════════════════════════════════════════
+//  STATUS MODAL
+// ════════════════════════════════════════════════════════
+function openStatus(id) {
+  statusId = id; selSt = null;
+  var l = leads.find(function(x){return x.id==id;});
+  if (!l) return;
+  document.getElementById('stName').textContent = l.name;
+  document.getElementById('stRemark').value = '';
+  document.querySelectorAll('.sopt').forEach(function(o){o.classList.toggle('sel', o.dataset.s===l.status);});
+  selSt = l.status;
+  document.getElementById('statusOv').classList.add('open');
+}
+function pickSt(el) {
+  document.querySelectorAll('.sopt').forEach(function(o){o.classList.remove('sel');}); el.classList.add('sel'); selSt = el.dataset.s;
+}
+async function confirmSt() {
+  var remark = document.getElementById('stRemark').value.trim();
+  if (!remark) { toast('Please add a remark.','error'); return; }
+  var l = leads.find(function(x){return x.id==statusId;});
+  if (!l) return;
+  var old = l.status;
+  var updNotes = (l.notes ? l.notes+'\n' : '') + '['+new Date().toLocaleDateString('en-IN')+'] '+remark;
+  showLoading('Updating status in SharePoint…');
+  try {
+    await saveToSharePoint({ name:l.name, meeting:l.meeting, lead:l.lead, status:selSt, exec:l.exec, email:l.email, reminder:l.reminder, notes:updNotes }, Number(statusId));
+    hideLoading(); closeOv('statusOv');
+    addAct('status','<strong>'+l.name+'</strong> → <strong>'+selSt+'</strong>: "'+remark.slice(0,40)+(remark.length>40?'…':'')+'"');
+    addNotif('unread','🔄 <strong>'+l.name+'</strong>: <strong>'+old+' → '+selSt+'</strong>. '+remark);
+    toast('Status updated in SharePoint!','success');
+    await loadFromSharePoint();
+  } catch(e) {
+    hideLoading(); toast('Error: '+e.message,'error');
+  }
+}
+
+// ════════════════════════════════════════════════════════
+//  DELETE
+// ════════════════════════════════════════════════════════
+async function delLead(id) {
+  if (!confirm('Delete this lead from SharePoint? This cannot be undone.')) return;
+  var l = leads.find(function(x){return x.id==id;});
+  showLoading('Deleting from SharePoint…');
+  try {
+    await deleteFromSharePoint(Number(id));
+    hideLoading();
+    if (l) addAct('delete','Lead <strong>'+l.name+'</strong> deleted from SharePoint');
+    toast('Lead deleted.','info');
+    await loadFromSharePoint();
+  } catch(e) {
+    hideLoading(); toast('Error: '+e.message,'error');
+  }
+}
+
+// ════════════════════════════════════════════════════════
+//  EXPORT CSV
+// ════════════════════════════════════════════════════════
+function exportCSV() {
+  var h = ['Sr.No.','Prospect Name','Date of Meeting','Nature of Lead','Status','Action By','Executive Email','Reminder Date','Remarks'];
+  var rows = leads.map(function(l,i){return[i+1,l.name,l.meeting,l.lead,l.status,l.exec,l.email||'',l.reminder,l.notes||''];});
+  var csv = [h].concat(rows).map(function(r){return r.map(function(c){return '"'+String(c).replace(/"/g,'""')+'"';}).join(',');}).join('\n');
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download = 'client_engagement_leads.csv'; a.click();
+  toast('CSV exported!','success');
+}
+
+// ════════════════════════════════════════════════════════
+//  TOAST
+// ════════════════════════════════════════════════════════
+function toast(msg, type) {
+  var ic = {success:'✅',error:'❌',info:'ℹ️',warn:'⚠️'};
+  var d = document.createElement('div');
+  d.className = 'toast '+(type||'info');
+  d.innerHTML = '<span>'+(ic[type]||'•')+'</span><span>'+msg+'</span>';
+  document.getElementById('tc').appendChild(d);
+  setTimeout(function(){d.classList.add('show');},10);
+  setTimeout(function(){d.classList.remove('show');setTimeout(function(){d.remove();},350);},4000);
+}
+
+// ════════════════════════════════════════════════════════
+//  INIT
+// ════════════════════════════════════════════════════════
+if (config.channel) document.getElementById('channelTag').textContent = '# ' + config.channel;
+updateStatusBar(config.siteUrl ? 'loading' : '', config.siteUrl ? 'Connecting…' : 'Not connected');
+renderStats(); renderActs(); renderNotifs();
+showEmpty('Configure SharePoint to begin', 'Click "⚙ Configure SharePoint" in the status bar above.');
+
+if (config.siteUrl && config.listName) {
+  loadFromSharePoint();
+} else {
+  // Show config prompt on first load
+  setTimeout(function() { openCfg(); }, 500);
+}
+</script>
+</body>
+</html>
